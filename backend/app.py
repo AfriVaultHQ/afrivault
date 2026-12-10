@@ -329,7 +329,8 @@ def create_vendor():
         abort(400)
     with db() as c:
         if c.execute("SELECT 1 FROM vendors WHERE email=?", (email,)).fetchone():
-            return {"error": "A vendor with this email already exists."}, 409\n    resolved = paystack_request("GET", "/bank/resolve", params={"account_number": account_number, "bank_code": bank_code})
+            return {"error": "A vendor with this email already exists."}, 409
+    resolved = paystack_request("GET", "/bank/resolve", params={"account_number": account_number, "bank_code": bank_code})
     actual_name = str(resolved.get("account_name", "")).strip()
     if not actual_name or actual_name.casefold() != confirmed_name.casefold():
         return {"error": "Bank account name confirmation does not match.", "resolved_account_name": actual_name}, 422
