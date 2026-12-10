@@ -1,0 +1,70 @@
+name: backend-check
+on:
+  push:
+    branches: [backend-secure-v1]
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "render.yaml"
+      - ".github/workflows/backend-check.yml"
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      FLASK_SECRET_KEY: ci-only-test-secret-not-for-production
+      PAYSTACK_WEBHOOK_SECRET: whsec_ci_test_secret
+      DATABASE_PATH: /tmp/afrivault-ci.sqlite3
+      DOWNLOAD_DIR: /tmp/afrivault-ci-downloads
+      COOKIE_SECURE: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Compile Python files
+        run: python -m compileall -q .
+      - name: Smoke test routes and webhook signature validation
+        run: |
+          python - <<'PY'
+          import hashlib, hmac, time
+          from app import app, valid_webhook_signature
+
+          client = app.test_client()
+          assert client.get("/health").status_code == 200
+          assert client.get("/").status_code == 200
+          assert client.post("/checkout", data={}).status_code == 400
+
+          body = b'{"event":"charge.success","data":{"reference":"AFR_TEST"}}'
+          stamp = str(int(time.time()))
+          digest = hmac.new(
+              b"whsec_ci_test_secret",
+              stamp.encode() + b"." + body,
+              hashlib.sha512
+          ).hexdigest()
+          header = f"t={stamp},v1=whsec_ci:{digest}"
+          with app.test_request_context(
+              "/webhook/paystack",
+              method="POST",
+              headers={"Paystack-Signature": header}
+          ):
+              assert valid_webhook_signature(body)
+
+          old_stamp = str(int(time.time()) - 301)
+          old_digest = hmac.new(
+              b"whsec_ci_test_secret",
+              old_stamp.encode() + b"." + body,
+              hashlib.sha512
+          ).hexdigest()
+          with app.test_request_context(
+              "/webhook/paystack",
+              method="POST",
+              headers={"Paystack-Signature": f"t={old_stamp},v1=whsec_ci:{old_digest}"}
+          ):
+              assert not valid_webhook_signature(body)
+          print("AfriVault backend smoke tests passed.")
+          PY
