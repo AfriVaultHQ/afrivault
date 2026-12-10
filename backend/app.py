@@ -7,11 +7,11 @@ import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlencode
 
 import requests
-from flask import Flask, abort, flash, redirect, render_template_string, request, send_file, session, url_for
-from flask_wtf.csrf import CSRFProtect
+from flask import Flask, abort, redirect, render_template_string, request, send_file
+from flask_wtf.csrf import CSRFProtect, generate_csrf
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(ROOT / "afrivault.sqlite3")))
@@ -20,6 +20,8 @@ PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY", "")
 BASE_URL = os.getenv("BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 ADMIN_API_TOKEN = os.getenv("ADMIN_API_TOKEN", "")
 COMMISSION_PERCENT = float(os.getenv("PLATFORM_COMMISSION_PERCENT", "20"))
+if not 0 <= COMMISSION_PERCENT <= 100:
+    raise RuntimeError("PLATFORM_COMMISSION_PERCENT must be between 0 and 100.")
 TOKEN_TTL_HOURS = int(os.getenv("DOWNLOAD_TOKEN_TTL_HOURS", "72"))
 MAX_DOWNLOADS = int(os.getenv("MAX_DOWNLOADS", "3"))
 CURRENCY = "NGN"
@@ -33,7 +35,10 @@ app.config.update(
     MAX_CONTENT_LENGTH=32 * 1024,
     WTF_CSRF_TIME_LIMIT=3600,
 )
-CSRFProtect(app)
+csrf = CSRFProtect(app)
+# Render terminates TLS and forwards one trusted proxy hop.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 def db():
@@ -120,7 +125,7 @@ def admin_required():
         abort(401)
 
 def rate_limit(name, limit, seconds):
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    ip = request.remote_addr or "unknown"
     bucket = hashlib.sha256(f"{name}:{ip}".encode()).hexdigest()
     now = int(time.time())
     with db() as c:
@@ -150,7 +155,6 @@ HOME = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewp
 
 @app.get("/")
 def home():
-    from flask_wtf.csrf import generate_csrf
     products = []
     with db() as c:
         products = c.execute("SELECT id,title,description,price_ngn FROM products WHERE active=1 ORDER BY id DESC").fetchall()
@@ -222,6 +226,7 @@ def verify(reference):
     <p><a href="/download/{raw}">Download your purchase</a></p>"""
 
 @app.post("/webhook/paystack")
+@csrf.exempt
 def paystack_webhook():
     raw_body = request.get_data(cache=False)
     supplied = request.headers.get("x-paystack-signature", "")
@@ -280,6 +285,7 @@ def download(token):
     return send_file(path, as_attachment=True, download_name=filename, mimetype="application/zip", max_age=0)
 
 @app.post("/api/vendors")
+@csrf.exempt
 def create_vendor():
     admin_required()
     body = request.get_json(silent=True) or {}
@@ -292,7 +298,7 @@ def create_vendor():
         abort(400)
     if not re.fullmatch(r"\d{3}", bank_code) or not re.fullmatch(r"\d{10}", account_number):
         abort(400)
-    resolved = paystack_request("GET", "/bank/resolve", params={"account_number": account_number, "bank_code": bank_code})
+    with db() as c:\n        if c.execute("SELECT 1 FROM vendors WHERE email=?", (email,)).fetchone():\n            return {"error": "A vendor with this email already exists."}, 409\n    resolved = paystack_request("GET", "/bank/resolve", params={"account_number": account_number, "bank_code": bank_code})
     actual_name = str(resolved.get("account_name", "")).strip()
     if not actual_name or actual_name.casefold() != confirmed_name.casefold():
         return {"error": "Bank account name confirmation does not match.", "resolved_account_name": actual_name}, 422
@@ -312,6 +318,7 @@ def create_vendor():
             "verified_account_name": actual_name, "commission_percent": COMMISSION_PERCENT}, 201
 
 @app.post("/api/products")
+@csrf.exempt
 def create_product():
     admin_required()
     body = request.get_json(silent=True) or {}
