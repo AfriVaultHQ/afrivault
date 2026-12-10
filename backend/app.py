@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(ROOT / "afrivault.sqlite3")))
 DOWNLOAD_DIR = Path(os.getenv("DOWNLOAD_DIR", str(ROOT / "private_downloads"))).resolve()
 PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY", "")
+PAYSTACK_WEBHOOK_SECRET = os.getenv("PAYSTACK_WEBHOOK_SECRET", "")
 BASE_URL = os.getenv("BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 ADMIN_API_TOKEN = os.getenv("ADMIN_API_TOKEN", "")
 COMMISSION_PERCENT = float(os.getenv("PLATFORM_COMMISSION_PERCENT", "20"))
@@ -118,6 +119,33 @@ def paystack_request(method, path, payload=None, params=None):
     if not data.get("status"):
         raise RuntimeError(data.get("message", "Paystack request failed"))
     return data["data"]
+
+def valid_webhook_signature(raw_body):
+    modern = request.headers.get("Paystack-Signature", "")
+    if modern and PAYSTACK_WEBHOOK_SECRET:
+        fields = {}
+        for item in modern.split(","):
+            if "=" in item:
+                key, value = item.split("=", 1)
+                fields.setdefault(key.strip(), []).append(value.strip())
+        timestamps = fields.get("t", [])
+        if len(timestamps) != 1 or not timestamps[0].isdigit():
+            return False
+        timestamp = int(timestamps[0])
+        if abs(int(time.time()) - timestamp) > 300:
+            return False
+        signed = str(timestamp).encode() + b"." + raw_body
+        expected = hmac.new(PAYSTACK_WEBHOOK_SECRET.encode(), signed, hashlib.sha512).hexdigest()
+        for item in fields.get("v1", []):
+            signature = item.split(":", 1)[-1]
+            if re.fullmatch(r"[0-9a-f]{128}", signature) and hmac.compare_digest(signature, expected):
+                return True
+        return False
+    legacy = request.headers.get("x-paystack-signature", "")
+    if not PAYSTACK_SECRET_KEY or not re.fullmatch(r"[0-9a-f]{128}", legacy):
+        return False
+    expected = hmac.new(PAYSTACK_SECRET_KEY.encode(), raw_body, hashlib.sha512).hexdigest()
+    return hmac.compare_digest(legacy, expected)
 
 def admin_required():
     supplied = request.headers.get("X-Admin-Token", "")
@@ -229,9 +257,7 @@ def verify(reference):
 @csrf.exempt
 def paystack_webhook():
     raw_body = request.get_data(cache=False)
-    supplied = request.headers.get("x-paystack-signature", "")
-    expected = hmac.new(PAYSTACK_SECRET_KEY.encode(), raw_body, hashlib.sha512).hexdigest()
-    if not PAYSTACK_SECRET_KEY or not hmac.compare_digest(supplied, expected):
+    if not valid_webhook_signature(raw_body):
         abort(401)
     try:
         event = request.get_json(force=True)
@@ -280,8 +306,11 @@ def download(token):
         path = (DOWNLOAD_DIR / filename).resolve()
         if path.parent != DOWNLOAD_DIR or not path.is_file() or path.stat().st_size == 0:
             abort(404)
-        c.execute("UPDATE orders SET download_count=download_count+1 WHERE id=? AND download_count<max_downloads",
-                  (row["id"],))
+        claimed = c.execute("""UPDATE orders SET download_count=download_count+1
+          WHERE id=? AND download_count<max_downloads AND token_expires_at>?""",
+          (row["id"], now_iso()))
+        if claimed.rowcount != 1:
+            abort(410)
     return send_file(path, as_attachment=True, download_name=filename, mimetype="application/zip", max_age=0)
 
 @app.post("/api/vendors")
