@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#082f24">
+<title>Sign in or create an account | AfriVault</title>
+<style>
+:root{--deep:#082f24;--green:#087f5b;--lime:#c5f36b;--ink:#15231d;--muted:#65736c;--line:#e5eae5;--cream:#f7f8f4}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);color:var(--ink);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;min-height:100vh;display:grid;grid-template-columns:1fr 1fr}
+aside{background:var(--deep);color:#fff;padding:clamp(28px,6vw,76px);display:flex;flex-direction:column;justify-content:space-between;min-height:100vh}
+.brand{display:flex;align-items:center;gap:10px;font-weight:850;font-size:22px}.mark{width:38px;height:38px;border-radius:12px;background:#c5f36b;color:#082f24;display:grid;place-items:center}
+.pitch{max-width:510px}.eyebrow{color:var(--lime);font-size:12px;font-weight:850;letter-spacing:1px;text-transform:uppercase}.pitch h1{font-size:clamp(38px,5vw,60px);line-height:1.05;letter-spacing:-2px;margin:18px 0}.pitch p{color:#c4d4cc;line-height:1.7;font-size:17px}.aside-foot{color:#b9c9c1;font-size:13px}
+main{display:grid;place-items:center;padding:28px}.panel{width:min(100%,440px);background:#fff;border:1px solid var(--line);border-radius:24px;padding:clamp(24px,4vw,38px);box-shadow:0 20px 60px #082f2410}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--cream);padding:5px;border-radius:12px;margin:22px 0}.tab{border:0;background:transparent;padding:11px;border-radius:9px;font-weight:750;color:var(--muted);cursor:pointer}.tab.active{background:#fff;color:var(--deep);box-shadow:0 2px 8px #0000000c}
+h2{font-size:27px;letter-spacing:-.8px;margin:0 0 8px;color:var(--deep)}.sub{color:var(--muted);font-size:14px;line-height:1.5;margin:0 0 22px}
+label{display:block;font-size:13px;font-weight:750;margin:15px 0 7px}input{width:100%;padding:14px;border:1px solid var(--line);border-radius:11px;font:inherit;outline:none}input:focus{border-color:var(--green);box-shadow:0 0 0 3px #087f5b18}
+.submit{width:100%;margin-top:20px;border:0;border-radius:11px;padding:15px;background:var(--green);color:white;font-weight:800;font-size:15px;cursor:pointer}.submit:disabled{opacity:.65;cursor:wait}
+.message{display:none;margin-top:15px;padding:12px;border-radius:10px;font-size:13px;line-height:1.5;background:#eef7f0;color:#17613e}.message.error{background:#fff0ef;color:#9c3028}.forgot{display:block;text-align:right;color:var(--green);font-size:13px;font-weight:700;margin-top:12px;cursor:pointer}.back{display:block;text-align:center;margin-top:20px;color:var(--muted);font-size:13px}.back a{color:var(--green);font-weight:750;text-decoration:none}
+@media(max-width:800px){body{display:block}aside{min-height:auto;padding:22px 24px}.pitch{padding:40px 0 28px}.pitch h1{font-size:38px}.pitch p{font-size:15px}.aside-foot{display:none}main{padding:22px 14px 36px}.panel{box-shadow:none}}
+</style>
+</head>
+<body>
+<aside>
+  <a class="brand" href="index.html" style="color:#fff;text-decoration:none"><span class="mark">A</span>AfriVault</a>
+  <div class="pitch"><span class="eyebrow">Discover · Create · Grow</span><h1>Your next good idea starts here.</h1><p>Join a growing marketplace for useful digital products, independent creators and people ready to learn something new.</p></div>
+  <div class="aside-foot">A marketplace built with African creators and customers in mind.</div>
+</aside>
+<main>
+<section class="panel">
+  <h2 id="heading">Welcome to AfriVault</h2>
+  <p class="sub" id="description">Sign in to continue to your account.</p>
+  <div class="tabs"><button class="tab active" id="loginTab" type="button">Sign in</button><button class="tab" id="signupTab" type="button">Create account</button></div>
+  <form id="authForm">
+    <div id="nameField" hidden><label for="name">Full name</label><input id="name" type="text" autocomplete="name" placeholder="Your full name"></div>
+    <label for="email">Email address</label><input id="email" type="email" autocomplete="email" required placeholder="you@example.com">
+    <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" minlength="6" required placeholder="At least 6 characters">
+    <span class="forgot" id="forgot">Forgot password?</span>
+    <button class="submit" id="submit" type="submit">Sign in</button>
+  </form>
+  <div class="message" id="message" role="status"></div>
+  <a class="back" href="index.html">← Back to <strong>AfriVault</strong></a>
+</section>
+</main>
+<script type="module">
+import { auth } from "./firebase.js";
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, updateProfile } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+
+const form=document.getElementById("authForm"), loginTab=document.getElementById("loginTab"), signupTab=document.getElementById("signupTab"), nameField=document.getElementById("nameField"), heading=document.getElementById("heading"), description=document.getElementById("description"), submit=document.getElementById("submit"), message=document.getElementById("message"), forgot=document.getElementById("forgot"), password=document.getElementById("password");
+let mode="login";
+function showMessage(text,error=false){message.textContent=text;message.className="message"+(error?" error":"");message.style.display="block"}
+function setMode(next){mode=next;const signup=mode==="signup";loginTab.classList.toggle("active",!signup);signupTab.classList.toggle("active",signup);nameField.hidden=!signup;document.getElementById("name").required=signup;heading.textContent=signup?"Create your AfriVault account":"Welcome to AfriVault";description.textContent=signup?"Create an account to get started.":"Sign in to continue to your account.";submit.textContent=signup?"Create account":"Sign in";forgot.style.display=signup?"none":"block";password.autocomplete=signup?"new-password":"current-password";message.style.display="none"}
+loginTab.addEventListener("click",()=>setMode("login"));signupTab.addEventListener("click",()=>setMode("signup"));
+form.addEventListener("submit",async event=>{event.preventDefault();submit.disabled=true;message.style.display="none";const email=document.getElementById("email").value.trim();const pass=password.value;try{if(mode==="signup"){const name=document.getElementById("name").value.trim();if(!name)throw new Error("Please enter your name.");const credential=await createUserWithEmailAndPassword(auth,email,pass);await updateProfile(credential.user,{displayName:name});await sendEmailVerification(credential.user);showMessage("Your account has been created. Please check your inbox for an email verification link. You can now sign in.");form.reset();setMode("login")}else{await signInWithEmailAndPassword(auth,email,pass);showMessage("Signed in successfully. Your account is connected to AfriVault.")}}catch(error){const messages={"auth/email-already-in-use":"An account with this email already exists.","auth/invalid-email":"Please enter a valid email address.","auth/weak-password":"Choose a stronger password with at least 6 characters.","auth/invalid-credential":"Email or password is incorrect.","auth/user-not-found":"No account was found for this email.","auth/too-many-requests":"Too many attempts. Please wait and try again."};showMessage(messages[error.code]||error.message||"Something went wrong. Please try again.",true)}finally{submit.disabled=false}});
+forgot.addEventListener("click",async()=>{const email=document.getElementById("email").value.trim();if(!email){showMessage("Enter your email address first, then tap Forgot password.",true);return}try{await sendPasswordResetEmail(auth,email);showMessage("If an account exists for that email, a password reset link has been sent.")}catch(error){showMessage(error.message,true)}});
+</script>
+</body>
+</html>
