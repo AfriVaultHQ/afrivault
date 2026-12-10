@@ -6,6 +6,7 @@ This backend is a separate deployment from GitHub Pages. It uses Flask, SQLite a
 
 Required:
 - PAYSTACK_SECRET_KEY: Paystack test secret for staging, live secret only after acceptance testing.
+- PAYSTACK_WEBHOOK_SECRET: recommended Paystack webhook signing secret (`whsec_...`). The backend supports the timestamped `Paystack-Signature` header and legacy `X-Paystack-Signature` fallback.
 - FLASK_SECRET_KEY: random 32+ byte secret.
 - ADMIN_API_TOKEN: random admin-only token for vendor/product provisioning.
 - BASE_URL: public HTTPS backend URL, no trailing slash.
@@ -48,7 +49,7 @@ The product is not exposed until its archive exists and is non-empty.
 ## Paystack
 - Checkout initializes a transaction with the vendor subaccount. The configured percentage is AfriVault's platform share.
 - The callback verifies reference, success status, exact kobo amount and NGN currency directly with Paystack.
-- Webhooks validate Paystack's HMAC-SHA512 signature over the exact raw body and are idempotent by event/reference.
+- Webhooks validate the timestamped `Paystack-Signature` over timestamp + exact raw body (300-second replay window), with legacy HMAC-SHA512 `X-Paystack-Signature` fallback. Events are idempotent by event/reference.
 - Configure Paystack's webhook URL as `https://YOUR_BACKEND_HOST/webhook/paystack`.
 
 ## Security notes
