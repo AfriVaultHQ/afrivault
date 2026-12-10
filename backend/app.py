@@ -231,7 +231,7 @@ def verify_reference(reference):
         if (data.get("status") != "success" or data.get("reference") != reference
             or int(data.get("amount", -1)) != order["amount_kobo"]
             or data.get("currency") != order["currency"]):
-            abort(402, "Payment could not be verified.")
+            abort(409, "Payment could not be verified.")
         c.execute("UPDATE orders SET status='paid',paid_at=COALESCE(paid_at,?) WHERE reference=? AND status IN ('pending','paid')",
                   (now_iso(), reference))
     return order
@@ -383,7 +383,7 @@ def health():
 
 @app.errorhandler(400)
 @app.errorhandler(401)
-@app.errorhandler(402)
+@app.errorhandler(409)
 @app.errorhandler(404)
 @app.errorhandler(410)
 @app.errorhandler(429)
